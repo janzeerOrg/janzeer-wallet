@@ -205,10 +205,10 @@ void main() {
             {'nodeKey': '03f7c8080674cb04944170b11730cca5371ebfc702592be9cc5d1ad78771b8c390', 'active': true},
             {'nodeKey': '0216a8c020eb121966258faeb0cdc06c45cad36451cd34c1f2e5b58c383be17fe7', 'active': false},
           ];
-          await t.tap(find.text(lang == 'ar' ? 'المُصادِق' : 'Validator').first);
+          await t.tap(find.text(lang == 'ar' ? 'المدقّق' : 'Validator').first);
         }));
     testWidgets('home validator $suffix', (t) => shoot(t, 'home_validator_$suffix', const HomeShell(), dark: dark, lang: lang, after: () async {
-          await t.tap(find.text(lang == 'ar' ? 'المُصادِق' : 'Validator').first);
+          await t.tap(find.text(lang == 'ar' ? 'المدقّق' : 'Validator').first);
         }));
     testWidgets('tx detail $suffix', (t) => shoot(t, 'tx_detail_$suffix', const HomeShell(), dark: dark, lang: lang, after: () async {
       await t.drag(find.byType(Scrollable).first, const Offset(0, -700));   // the activity list sits below the fold
