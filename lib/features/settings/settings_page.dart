@@ -7,7 +7,9 @@ import '../../core/update/update_controller.dart';
 import '../../core/update/update_widgets.dart';
 import '../../core/config/app_config.dart';
 import '../../core/localization/locale_controller.dart';
+import '../../core/contacts/address_book.dart';
 import '../../core/lock/lock_controller.dart';
+import '../../core/security/secure_screen.dart';
 import '../../core/storage/secure_store.dart';
 import '../../core/theme/jz_tokens.dart';
 import '../../core/theme/theme_controller.dart';
@@ -83,6 +85,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 ] else
                   Text('phrase_not_stored'.tr, style: TextStyle(fontSize: 12.5, color: c.muted, height: 1.45)),
               ])),
+        ),
+        gap12,
+        _Section(
+          title: 'address_book'.tr,
+          icon: Icons.contacts_outlined,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Obx(() => Text('address_book_count'.trParams({'n': '${Get.find<AddressBook>().contacts.length}'}), style: TextStyle(fontSize: 12.5, color: c.muted, height: 1.45))),
+            gap8,
+            JzGhostButton(label: 'manage_address_book'.tr, icon: Icons.tune, onPressed: () => Get.toNamed(Routes.contacts)),
+          ]),
         ),
         gap12,
         _Section(
@@ -259,7 +271,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 gap12,
                 JzPrimaryButton(label: 'reveal'.tr, icon: Icons.visibility_outlined, busy: busy, onPressed: busy ? null : reveal),
               ] else ...[
-                SeedGrid(words: mnemonic!.split(' '), hidden: hidden),
+                SecureScreenScope(child: SeedGrid(words: mnemonic!.split(' '), hidden: hidden)),   // no screenshots of the words
                 gap8,
                 TextButton.icon(
                   onPressed: () => setD(() => hidden = !hidden),

@@ -19,6 +19,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'package:wallet/core/config/app_config.dart';
+import 'package:wallet/core/contacts/address_book.dart';
 import 'package:wallet/core/update/update_controller.dart';
 import 'package:wallet/core/localization/locale_controller.dart';
 import 'package:wallet/core/localization/translations.dart';
@@ -26,6 +27,7 @@ import 'package:wallet/core/lock/lock_controller.dart';
 import 'package:wallet/core/storage/secure_store.dart';
 import 'package:wallet/core/theme/jz_theme.dart';
 import 'package:wallet/core/theme/theme_controller.dart';
+import 'package:wallet/features/contacts/contacts_page.dart';
 import 'package:wallet/features/home/home_shell.dart';
 import 'package:wallet/features/lock/lock_page.dart';
 import 'package:wallet/features/onboarding/onboarding_page.dart';
@@ -48,6 +50,7 @@ class _FakePathProvider extends PathProviderPlatform with MockPlatformInterfaceM
 
 const _me = '0xd4337de2debd0ffef906ed5256c9b8ed28af26cb';
 const _other = '0xed4ed582c025f6d4ce83f100cbf005fc2b5b7220';
+const _stranger = '0x06e1c0fa9955a700876f8cb0acc7f13fba9fb8ba';   // never paid by the fake wallet
 
 /// The controller with the network removed: fixed balance, address and a few transfers.
 /// No network in the harness: the check is a no-op until a test sets [available] itself.
@@ -60,6 +63,9 @@ class _FakeUpdate extends UpdateController {
 }
 
 class _FakeWallet extends WalletController {
+  /// Transfers that "arrive" during a test (the Receive page's wait for a payment).
+  static final List<Map<String, dynamic>> arriving = [];
+
   @override
   // ignore: must_call_super — the real onInit builds the API client and hits the network
   void onInit() {
@@ -77,6 +83,9 @@ class _FakeWallet extends WalletController {
 
   @override
   Future<void> reload() async {}
+
+  @override
+  Future<int> prefetchNonce() async => 42;
 
   @override
   void rebuildApi() {}
@@ -107,6 +116,7 @@ class _FakeWallet extends WalletController {
     }
     return {
       'list': [
+        ...arriving,
         {'senderAddress': _other, 'recipientAddress': _me, 'amount': '300', 'fee': '0.01', 'timestamp': now - 3600000, 'blockHash': '43d26408110a2dc899e49dcd0207bdb4e797bfeedf2ba45fb1cd47c1a150b883', 'hash': '1c86f1720403c7de5253d2cae88086803375653537afca35f7b51c32e183a1f6'},
         {'senderAddress': _me, 'recipientAddress': _other, 'amount': '0.26', 'fee': '0.01', 'data': 'coffee ☕', 'timestamp': now - 7200000, 'blockHeight': 16990, 'hash': '5a83347a846de66c2d4ba7094092b9397bfcc2cb1758e2c41f22e96ee1fb2c0b'},
         {'senderAddress': _other, 'recipientAddress': _me, 'amount': '2000', 'fee': '0.01', 'timestamp': now - 86400000 * 2, 'blockHeight': 12000, 'hash': 'b13ba1c7aa00000000000000000000000000000000000000000000000000cafe'},
@@ -162,8 +172,14 @@ void main() {
     await _loadFonts();
   });
 
-  Future<void> shoot(WidgetTester tester, String name, Widget page, {bool dark = true, String lang = 'en', Future<void> Function()? after}) async {
+  Future<void> shoot(WidgetTester tester, String name, Widget page,
+      {bool dark = true, String lang = 'en', Future<void> Function()? after, bool settle = true, List<Map<String, String>> contacts = const []}) async {
     Get.reset();
+    _FakeWallet.arriving.clear();
+    SecureStore.contacts = contacts;
+    SecureStore.recentRecipients = contacts.isEmpty ? [] : [_stranger, contacts.first['address']!];
+    SecureStore.paidAddresses = [];
+    Get.put(AddressBook(), permanent: true);
     Get.put<WalletController>(_FakeWallet(), permanent: true);
     Get.put(LockController(), permanent: true);
     Get.put<UpdateController>(_FakeUpdate(), permanent: true);
@@ -177,7 +193,8 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
     if (after != null) {
       await after();
-      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      // a screen with a running spinner never settles: give it a few frames instead
+      settle ? await tester.pumpAndSettle(const Duration(milliseconds: 300)) : await tester.pump(const Duration(milliseconds: 300));
     }
     await expectLater(find.byType(GetMaterialApp), matchesGoldenFile('goldens/$name.png'));
   }
@@ -218,8 +235,45 @@ void main() {
     testWidgets('settings $suffix', (t) => shoot(t, 'settings_$suffix', const HomeShell(), dark: dark, lang: lang, after: () async {
           await t.tap(find.byIcon(Icons.settings_outlined));
         }));
-    testWidgets('send $suffix', (t) => shoot(t, 'send_$suffix', const SendPage(initialRecipient: _other, initialAmount: '12.5'), dark: dark, lang: lang));
+    final book = [
+      {'address': _other, 'name': lang == 'ar' ? 'سارة — المقهى' : 'Sara — coffee shop'},
+      {'address': '0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d', 'name': lang == 'ar' ? 'أحمد' : 'Ahmad'},
+      {'address': '0x9f1c2b3a4d5e6f708192a3b4c5d6e7f8091a2b3c', 'name': lang == 'ar' ? 'إيجار المكتب' : 'Office rent'},
+    ];
+    testWidgets('send $suffix', (t) => shoot(t, 'send_$suffix', const SendPage(initialRecipient: _other), dark: dark, lang: lang, contacts: book, after: () async {
+          await t.tap(find.text('\u206650%\u2069'));   // half of the spendable balance, from the picker
+        }));
+    testWidgets('send review, first payment $suffix', (t) => shoot(t, 'send_review_first_$suffix', const SendPage(initialRecipient: _stranger, initialAmount: '12.5'), dark: dark, lang: lang, after: () async {
+          await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+        }));
+    testWidgets('recipient picker $suffix', (t) => shoot(t, 'recipient_picker_$suffix', const SendPage(), dark: dark, lang: lang, contacts: book, after: () async {
+          await t.tap(find.byIcon(Icons.contacts_outlined));
+        }));
+    testWidgets('address book $suffix', (t) => shoot(t, 'contacts_$suffix', const ContactsPage(), dark: dark, lang: lang, contacts: book));
     testWidgets('receive $suffix', (t) => shoot(t, 'receive_$suffix', const ReceivePage(), dark: dark, lang: lang));
+    Future<void> request(WidgetTester t) async {
+      await t.ensureVisible(find.byType(Switch));
+      await t.tap(find.byType(Switch));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '25');
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byIcon(Icons.hourglass_top_rounded));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.hourglass_top_rounded));
+      await t.pump(const Duration(milliseconds: 50));
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -600));
+    }
+
+    testWidgets('receive waiting $suffix', (t) async {
+      await shoot(t, 'receive_waiting_$suffix', const ReceivePage(pollEvery: Duration(hours: 1)), dark: dark, lang: lang, settle: false, after: () => request(t));
+      await t.pumpWidget(const SizedBox.shrink());   // stops the page's timer before the test ends
+    });
+    testWidgets('receive paid $suffix', (t) => shoot(t, 'receive_paid_$suffix', const ReceivePage(pollEvery: Duration(milliseconds: 100)), dark: dark, lang: lang, contacts: book, after: () async {
+          await request(t);
+          _FakeWallet.arriving.add({'senderAddress': _other, 'recipientAddress': _me, 'amount': '25.5', 'fee': '0.01', 'timestamp': DateTime.now().millisecondsSinceEpoch, 'blockHeight': 394000, 'hash': 'feedbeef00000000000000000000000000000000000000000000000000000001'});
+          await t.pump(const Duration(milliseconds: 250));
+          await t.pump(const Duration(milliseconds: 250));
+        }));
     testWidgets('token send $suffix', (t) => shoot(t, 'token_send_$suffix', const TokenSendPage(), dark: dark, lang: lang));
   }
 }

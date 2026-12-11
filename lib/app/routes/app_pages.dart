@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 
+import '../../features/contacts/contacts_page.dart';
 import '../../features/home/home_shell.dart';
 import '../../features/lock/lock_page.dart';
 import '../../features/onboarding/onboarding_page.dart';
@@ -22,5 +23,6 @@ class AppPages {
     GetPage(name: Routes.validator, page: () => const ValidatorPage()),
     GetPage(name: Routes.tokens, page: () => const TokensPage()),
     GetPage(name: Routes.tokenSend, page: () => const TokenSendPage()),
+    GetPage(name: Routes.contacts, page: () => const ContactsPage()),
   ];
 }

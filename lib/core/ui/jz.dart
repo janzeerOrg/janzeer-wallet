@@ -371,6 +371,30 @@ class JzMark extends StatelessWidget {
   Widget build(BuildContext context) => Image.asset(white ? 'assets/brand/mark_white.png' : 'assets/brand/mark.png', width: size, height: size, filterQuality: FilterQuality.medium);
 }
 
+/// A small tinted action beside a field label (Paste · Scan · Contacts).
+class JzMiniAction extends StatelessWidget {
+  const JzMiniAction({super.key, required this.label, required this.onTap, this.icon});
+  final String label;
+  final IconData? icon;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = JzColors.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: c.accentWeak, borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[Icon(icon, size: 13, color: c.accent), if (label.isNotEmpty) const SizedBox(width: 4)],
+          if (label.isNotEmpty) Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.accent)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// A labelled field group (`.field` + label).
 class JzField extends StatelessWidget {
   const JzField({super.key, required this.label, required this.child, this.trailing});

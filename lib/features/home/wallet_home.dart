@@ -4,10 +4,12 @@ import 'package:get/get.dart';
 
 import '../../app/routes/app_routes.dart';
 import '../../core/config/app_config.dart';
+import '../../core/contacts/address_book.dart';
 import '../../core/theme/jz_tokens.dart';
 import '../../core/ui/jz.dart';
 import '../../core/update/update_widgets.dart';
 import '../../core/utils/format.dart';
+import '../contacts/contacts_page.dart';
 import '../send/qr_scan_page.dart';
 import '../send/send_page.dart';
 import '../tokens/token_send_page.dart';
@@ -366,6 +368,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     final hash = '${tx['hash'] ?? ''}';
     final block = '${tx['blockHash'] ?? ''}';
     final memo = '${tx['data'] ?? ''}';
+    final book = Get.find<AddressBook>();
     showJzSheet<void>(
       context,
       title: outgoing ? 'send'.tr : 'receive'.tr,
@@ -378,6 +381,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             tag: pending ? 'pending'.tr : 'confirmed'.tr, kind: pending ? JzTagKind.pending : JzTagKind.ok, timestamp: tx['timestamp']),
         gap16,
         JzKvGroup(children: [
+          if (book.nameOf(other) != null) JzKv('contact_name'.tr, book.nameOf(other)!),
           JzKvCopy(outgoing ? 'recipient'.tr : 'sender'.tr, other, onOpen: () => _openExplorer('/address/$other')),
           JzKv('fee'.tr, '\u2066${tx['fee'] ?? ''} ${AppConfig.unit}\u2069', mono: true),
           if (tx['nonce'] != null) JzKv('nonce'.tr, '${tx['nonce']}', mono: true),
@@ -408,6 +412,16 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               })
         else
           JzGhostButton(label: 'done'.tr, onPressed: () => Get.back<void>()),
+        if (book.nameOf(other) == null && extractAddress(other) == other) ...[
+          gap8,
+          JzGhostButton(
+              label: 'save_to_address_book'.tr,
+              icon: Icons.person_add_alt_1_outlined,
+              onPressed: () {
+                Get.back<void>();
+                editContact(context, address: other, lockAddress: true);
+              }),
+        ],
       ]),
     );
   }
@@ -497,7 +511,18 @@ class _TxRow extends StatelessWidget {
               const SizedBox(height: 2),
               Row(children: [
                 if (reward) Text('${'block'.tr} ', style: TextStyle(fontSize: 12, color: c.faint)),
-                JzMono(shortHash('${counterparty ?? ''}', head: 8, tail: 6), size: 12),
+                // a saved name reads better than a hash; the address stays one tap away in the detail sheet
+                if (reward)
+                  JzMono(shortHash('${counterparty ?? ''}', head: 8, tail: 6), size: 12)
+                else
+                  Flexible(
+                    child: Obx(() {
+                      final name = Get.find<AddressBook>().nameOf('${counterparty ?? ''}');
+                      return name != null
+                          ? Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: c.muted, fontWeight: FontWeight.w600))
+                          : JzMono(shortHash('${counterparty ?? ''}', head: 8, tail: 6), size: 12);
+                    }),
+                  ),
               ]),
             ]),
           ),

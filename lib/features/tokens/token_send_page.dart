@@ -6,10 +6,13 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/contacts/address_book.dart';
 import '../../core/responsive/responsive.dart';
 import '../../core/theme/jz_tokens.dart';
+import '../../core/ui/amount_percent.dart';
 import '../../core/ui/jz.dart';
 import '../../core/utils/format.dart';
+import '../contacts/contacts_page.dart';
 import '../send/qr_scan_page.dart';
 import '../wallet/wallet_controller.dart';
 
@@ -29,6 +32,7 @@ class _TokenSendPageState extends State<TokenSendPage> {
   final _recipient = TextEditingController();
   final _amount = TextEditingController();
   bool _busy = false;
+  int? _pct;   // the share of the token balance chosen on the picker; null = typed by hand
 
   @override
   void initState() {
@@ -68,7 +72,20 @@ class _TokenSendPageState extends State<TokenSendPage> {
     return null;
   }
 
-  void _max() => setState(() => _amount.text = fromBaseUnits(_balanceBase, _decimals));
+  /// The picker: [percent] % of the token balance, rounded down to the token's smallest unit. The fee is paid in JNZ,
+  /// so the whole balance can be sent.
+  void _applyPercent(int percent) {
+    final base = percentOf(BigInt.tryParse(_balanceBase) ?? BigInt.zero, percent);
+    setState(() {
+      _pct = percent;
+      _amount.text = fromBaseUnits(base.toString(), _decimals);
+    });
+  }
+
+  Future<void> _pick() async {
+    final a = await pickRecipient(context);
+    if (a != null && mounted) setState(() => _recipient.text = a);
+  }
 
   Future<void> _paste() async {
     final d = await Clipboard.getData('text/plain');
@@ -89,6 +106,9 @@ class _TokenSendPageState extends State<TokenSendPage> {
     final err = _validate();
     if (err != null) return jzToast(err, error: true);
     final c = JzColors.of(context);
+    final to = _recipient.text.trim();
+    final name = Get.find<AddressBook>().nameOf(to);
+    final known = _wallet.hasPaidBefore(to);
     final ok = await showJzSheet<bool>(
       context,
       title: 'review'.tr,
@@ -97,7 +117,9 @@ class _TokenSendPageState extends State<TokenSendPage> {
         gap12,
         Divider(color: c.border),
         JzKv('tk_token'.tr, '${_token?['name'] ?? _symbol}'),
-        JzKv('sending_to'.tr, _recipient.text.trim(), mono: true),
+        if (name != null) JzKv('contact_name'.tr, name),
+        JzKv('sending_to'.tr, to, mono: true),
+        FirstPaymentWarning(address: to, known: known),
         JzKv('tk_fee'.tr, '${AppConfig.minimumFee} ${AppConfig.unit}', mono: true),
         gap4,
         Text('tk_fee_note'.tr, style: TextStyle(fontSize: 12, color: c.faint)),
@@ -118,6 +140,7 @@ class _TokenSendPageState extends State<TokenSendPage> {
       final hash = res is Map ? '${res['hash'] ?? ''}' : '';
       _recipient.clear();
       _amount.clear();
+      _pct = null;
       // the transfer lands a block or two later — catch-up refreshes so the balances follow without a manual reload
       unawaited(_wallet.reload());
       unawaited(Future<void>.delayed(const Duration(seconds: 7), _wallet.reload));
@@ -191,7 +214,11 @@ class _TokenSendPageState extends State<TokenSendPage> {
                               child: Text('${t['symbol'] ?? '?'} — ${t['name'] ?? ''}', overflow: TextOverflow.ellipsis),
                             ),
                         ],
-                        onChanged: (v) => setState(() => _tokenId = v),
+                        onChanged: (v) => setState(() {
+                          _tokenId = v;
+                          _pct = null;   // a share of another token's balance means nothing here
+                          _amount.clear();
+                        }),
                       ),
                     ),
                     gap16,
@@ -201,6 +228,8 @@ class _TokenSendPageState extends State<TokenSendPage> {
                         _MiniAction(icon: Icons.content_paste_rounded, label: 'paste'.tr, onTap: _paste),
                         const SizedBox(width: 6),
                         _MiniAction(icon: Icons.qr_code_scanner_rounded, label: 'scan'.tr, onTap: _scan),
+                        const SizedBox(width: 6),
+                        Tooltip(message: 'address_book'.tr, child: _MiniAction(icon: Icons.contacts_outlined, label: '', onTap: _pick)),
                       ]),
                       child: TextField(
                         controller: _recipient,
@@ -210,6 +239,7 @@ class _TokenSendPageState extends State<TokenSendPage> {
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
+                    RecipientNote(_recipient.text),
                     gap16,
                     JzField(
                       label: 'amount'.tr,
@@ -220,16 +250,17 @@ class _TokenSendPageState extends State<TokenSendPage> {
                         decoration: InputDecoration(
                           hintText: '0',
                           suffixIcon: Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
+                            padding: const EdgeInsetsDirectional.only(end: 12),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Text(_symbol, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.muted)),
-                              const SizedBox(width: 8),
-                              _MiniAction(label: 'max'.tr, onTap: _max),
                             ]),
                           ),
                         ),
+                        onChanged: (_) => setState(() => _pct = null),
                       ),
                     ),
+                    gap8,
+                    AmountPercentPicker(percent: _pct, onChanged: _applyPercent, enabled: _decimalsOrNull != null),
                     gap12,
                     Text('${'tk_fee'.tr}: ${AppConfig.minimumFee} ${AppConfig.unit}', style: TextStyle(fontSize: 12, color: c.faint, fontFamily: kMono, fontFeatures: kTabular)),
                   ]);
@@ -260,8 +291,8 @@ class _MiniAction extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(color: c.accentWeak, borderRadius: BorderRadius.circular(6)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: c.accent), const SizedBox(width: 4)],
-          Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.accent)),
+          if (icon != null) ...[Icon(icon, size: 13, color: c.accent), if (label.isNotEmpty) const SizedBox(width: 4)],
+          if (label.isNotEmpty) Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.accent)),
         ]),
       ),
     );

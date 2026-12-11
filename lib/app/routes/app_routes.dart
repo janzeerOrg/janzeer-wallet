@@ -8,4 +8,5 @@ abstract class Routes {
   static const validator = '/validator';
   static const tokens = '/tokens';
   static const tokenSend = '/tokens/send';
+  static const contacts = '/contacts';
 }

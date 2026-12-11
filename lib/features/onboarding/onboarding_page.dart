@@ -6,6 +6,7 @@ import '../../app/routes/app_routes.dart';
 import '../../core/lock/lock_controller.dart';
 import '../../core/responsive/responsive.dart';
 import '../../core/theme/jz_tokens.dart';
+import '../../core/security/secure_screen.dart';
 import '../../core/ui/jz.dart';
 import '../wallet/wallet_controller.dart';
 
@@ -101,7 +102,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 Text('backup_once'.tr, style: TextStyle(fontSize: 13, color: c.danger, height: 1.45, fontWeight: FontWeight.w600)),
               ],
               gap12,
-              SeedGrid(words: words, hidden: hidden),
+              SecureScreenScope(child: SeedGrid(words: words, hidden: hidden)),   // no screenshots of the words
               gap8,
               Row(children: [
                 TextButton.icon(
@@ -197,7 +198,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     else
                       JzField(
                         label: 'recovery_phrase'.tr,
-                        child: TextField(
+                        // the typed phrase is as secret as the shown one: no screenshots while this field is on screen
+                        child: SecureScreenScope(
+                          child: TextField(
                           controller: _mnemonic,
                           minLines: 3,
                           maxLines: 4,
@@ -205,6 +208,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           enableSuggestions: false,
                           style: const TextStyle(fontFamily: kMono, fontSize: 13.5, height: 1.5),
                           decoration: InputDecoration(hintText: 'recovery_hint'.tr),
+                        ),
                         ),
                       ),
                     gap16,

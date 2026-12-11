@@ -5,14 +5,17 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/contacts/address_book.dart';
 import '../../core/responsive/responsive.dart';
 import '../../core/theme/jz_tokens.dart';
+import '../../core/ui/amount_percent.dart';
 import '../../core/ui/jz.dart';
 import '../../core/utils/format.dart';
+import '../contacts/contacts_page.dart';
 import '../wallet/wallet_controller.dart';
 import 'qr_scan_page.dart';
 
-/// Send: recipient (paste · scan), amount with Max, fee, memo with the byte counter → a review sheet → sign →
+/// Send: recipient (paste · scan · address book), amount with a percentage picker, fee, memo with the byte counter → a review sheet → sign →
 /// a "Sent" sheet with the hash. The form never submits without the review step.
 class SendPage extends StatefulWidget {
   const SendPage({super.key, this.initialRecipient, this.initialAmount});
@@ -29,6 +32,7 @@ class _SendPageState extends State<SendPage> {
   final _fee = TextEditingController(text: AppConfig.minimumFee);
   final _memo = TextEditingController();
   bool _busy = false;
+  int? _pct;                  // the share of the spendable balance chosen on the picker; null = typed by hand
   Future<int>? _nonceAhead;   // fetched while the review sheet is open
 
   @override
@@ -56,10 +60,24 @@ class _SendPageState extends State<SendPage> {
     return null;
   }
 
-  void _max() {
+  /// What can leave the wallet in one transfer: the balance minus the fee (never negative).
+  BigInt get _spendable {
     final fee = isValidAmount(_fee.text, 8) ? _fee.text : AppConfig.minimumFee;
     final m = scaled8(_wallet.balance.value) - scaled8(fee);
-    setState(() => _amount.text = m > BigInt.zero ? fromBaseUnits(m.toString(), 8) : '0');
+    return m > BigInt.zero ? m : BigInt.zero;
+  }
+
+  /// The picker: [percent] % of the spendable balance, rounded down to a base unit. 100 is the old "Max".
+  void _applyPercent(int percent) {
+    setState(() {
+      _pct = percent;
+      _amount.text = fromBaseUnits(percentOf(_spendable, percent).toString(), 8);
+    });
+  }
+
+  Future<void> _pick() async {
+    final a = await pickRecipient(context);
+    if (a != null && mounted) setState(() => _recipient.text = a);
   }
 
   Future<void> _paste() async {
@@ -77,7 +95,10 @@ class _SendPageState extends State<SendPage> {
     final amount = RegExp(r'[?&]amount=([0-9.]+)').firstMatch(code)?.group(1);
     setState(() {
       _recipient.text = a;
-      if (amount != null && _amount.text.isEmpty) _amount.text = amount;
+      if (amount != null && _amount.text.isEmpty) {
+        _amount.text = amount;
+        _pct = null;
+      }
     });
   }
 
@@ -112,6 +133,10 @@ class _SendPageState extends State<SendPage> {
       if (go != true || !mounted) return;
     }
     final total = fromBaseUnits((scaled8(amount) + scaled8(_fee.text)).toString(), 8);
+    final to = _recipient.text.trim();
+    final name = Get.find<AddressBook>().nameOf(to);
+    final known = _wallet.hasPaidBefore(to);
+    if (!mounted) return;
     final ok = await showJzSheet<bool>(
       context,
       title: 'review'.tr,
@@ -119,7 +144,9 @@ class _SendPageState extends State<SendPage> {
         Center(child: JzAmount(prettyAmount(amount), unit: AppConfig.unit, size: 30)),
         gap12,
         Divider(color: c.border),
-        JzKv('sending_to'.tr, _recipient.text.trim(), mono: true),
+        if (name != null) JzKv('contact_name'.tr, name),
+        JzKv('sending_to'.tr, to, mono: true),
+        FirstPaymentWarning(address: to, known: known),
         JzKv('fee'.tr, '${_fee.text} ${AppConfig.unit}', mono: true),
         JzKv('total'.tr, '$total ${AppConfig.unit}', mono: true),
         if (_memo.text.trim().isNotEmpty) JzKv('memo'.tr, _memo.text.trim()),
@@ -148,6 +175,7 @@ class _SendPageState extends State<SendPage> {
       _recipient.clear();
       _amount.clear();
       _memo.clear();
+      _pct = null;
       _fee.text = AppConfig.minimumFee;
       if (!mounted) return;
       await _sent(hash);
@@ -206,6 +234,8 @@ class _SendPageState extends State<SendPage> {
                       _MiniAction(icon: Icons.content_paste_rounded, label: 'paste'.tr, onTap: _paste),
                       const SizedBox(width: 6),
                       _MiniAction(icon: Icons.qr_code_scanner_rounded, label: 'scan'.tr, onTap: _scan),
+                      const SizedBox(width: 6),
+                      Tooltip(message: 'address_book'.tr, child: _MiniAction(icon: Icons.contacts_outlined, label: '', onTap: _pick)),
                     ]),
                     child: TextField(
                       controller: _recipient,
@@ -215,6 +245,7 @@ class _SendPageState extends State<SendPage> {
                       onChanged: (_) => setState(() {}),
                     ),
                   ),
+                  RecipientNote(_recipient.text),
                   gap16,
                   JzField(
                     label: 'amount'.tr,
@@ -226,16 +257,17 @@ class _SendPageState extends State<SendPage> {
                       decoration: InputDecoration(
                         hintText: '0.00',
                         suffixIcon: Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          padding: const EdgeInsetsDirectional.only(end: 12),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             Text(AppConfig.unit, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.muted)),
-                            const SizedBox(width: 8),
-                            _MiniAction(label: 'max'.tr, onTap: _max),
                           ]),
                         ),
                       ),
+                      onChanged: (_) => setState(() => _pct = null),   // typed by hand: no share is selected any more
                     ),
                   ),
+                  gap8,
+                  AmountPercentPicker(percent: _pct, onChanged: _applyPercent),
                   gap16,
                   Row(children: [
                     Expanded(
@@ -246,6 +278,10 @@ class _SendPageState extends State<SendPage> {
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           style: const TextStyle(fontFamily: kMono, fontSize: 14),
                           decoration: InputDecoration(suffixText: AppConfig.unit),
+                          // a chosen share is of the balance minus the fee: follow the fee
+                          onChanged: (_) {
+                            if (_pct != null) _applyPercent(_pct!);
+                          },
                         ),
                       ),
                     ),
@@ -289,8 +325,8 @@ class _MiniAction extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(color: c.accentWeak, borderRadius: BorderRadius.circular(6)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: c.accent), const SizedBox(width: 4)],
-          Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.accent)),
+          if (icon != null) ...[Icon(icon, size: 13, color: c.accent), if (label.isNotEmpty) const SizedBox(width: 4)],
+          if (label.isNotEmpty) Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.accent)),
         ]),
       ),
     );

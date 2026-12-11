@@ -8,6 +8,7 @@ import 'package:janzeer_sdk/janzeer_sdk.dart' show JanzeerClient, JanzeerExcepti
 import 'package:janzeer_sdk/vault.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/contacts/address_book.dart';
 import '../../core/storage/secure_store.dart';
 
 /// `compute()` entry point: private key (hex) → `{priv, pub, address}`.
@@ -252,6 +253,7 @@ class WalletController extends GetxController {
     tokenBalances.clear();
     tokens.clear();
     myValidators.value = null;
+    if (Get.isRegistered<AddressBook>()) Get.find<AddressBook>().load();   // the store was wiped with the wallet
   }
 
   void confirmBackup() => backupMnemonic = null;
@@ -394,6 +396,7 @@ class WalletController extends GetxController {
     } on JanzeerException catch (e) {
       throw Exception(e.message);
     }
+    _recordRecipient(recipientAddress);
     unawaited(_reloadQuietly());   // the send is done: refresh in the background, do not hold the Sent screen for it
     return r is Map ? (r['hash'] ?? body['hash'])?.toString() : body['hash']?.toString();
   }
@@ -482,6 +485,7 @@ class WalletController extends GetxController {
       'cap': cap, 'amount': amount, 'recipient': recipient, 'privHex': _priv,
     });
     final res = await _guard(() => _api.post('transactions/tokens', body).then(plainJson));
+    if (op == jc.TokenOp.transfer && recipient != null) _recordRecipient(recipient);
     unawaited(_reloadQuietly());   // the send is done: refresh in the background, do not hold the Sent screen for it
     return res;
   }
@@ -496,6 +500,35 @@ class WalletController extends GetxController {
       submitToken(op: jc.TokenOp.setcap, tokenId: tokenId, cap: cap);
   Future<dynamic> transferToken({required String tokenId, required String amount, required String recipient}) =>
       submitToken(op: jc.TokenOp.transfer, tokenId: tokenId, amount: amount, recipient: recipient);
+
+  void _recordRecipient(String address) {
+    if (Get.isRegistered<AddressBook>()) Get.find<AddressBook>().recordSent(address);
+  }
+
+  /// Has this wallet paid [recipient] before? true = yes (this device remembers it, or the node's history of this
+  /// address shows it); false = no earlier payment found in the last [pages] pages of history; null = the node could
+  /// not be asked. The review sheet warns on anything but true.
+  Future<bool?> hasPaidBefore(String recipient, {int pages = 3, int size = 50}) async {
+    final book = Get.isRegistered<AddressBook>() ? Get.find<AddressBook>() : null;
+    if (book != null && book.hasPaid(recipient)) return true;
+    final me = address.value.toLowerCase();
+    final to = recipient.trim().toLowerCase();
+    try {
+      for (var p = 0; p < pages; p++) {
+        final r = await myTransfers(page: p, size: size);
+        for (final t in (r['list'] as List? ?? const [])) {
+          if ('${(t as Map)['senderAddress']}'.toLowerCase() == me && '${t['recipientAddress']}'.toLowerCase() == to) {
+            book?.markPaid(recipient);
+            return true;
+          }
+        }
+        if (p + 1 >= ((r['totalPages'] as num?)?.toInt() ?? 0)) break;
+      }
+      return false;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<Map<String, dynamic>> recentTransfers() => _map('transactions/transfers', query: {'address': address.value, 'size': 15});
 

@@ -26,6 +26,9 @@ class SecureStore {
   static const _kPin = 'pin';
   static const _kLastUpdateCheck = 'lastUpdateCheck';
   static const _kDismissedUpdate = 'dismissedUpdate';
+  static const _kContacts = 'contacts';
+  static const _kRecentRecipients = 'recentRecipients';
+  static const _kPaidAddresses = 'paidAddresses';
 
   // Vault (password-sealed secret: the recovery phrase when the user chose to keep it on the device, otherwise
   // only the private key as `priv:<hex>`) + the public address (shown while locked).
@@ -50,6 +53,26 @@ class SecureStore {
   static set lastUpdateCheck(int v) => _box.write(_kLastUpdateCheck, v);
   static String get dismissedUpdate => _box.read(_kDismissedUpdate) as String? ?? '';
   static set dismissedUpdate(String v) => _box.write(_kDismissedUpdate, v);
+
+  // Address book (core/contacts): saved names, the last recipients, and every address this wallet has paid from this
+  // device. Kept in this store only (encrypted at rest); never sent anywhere.
+  static List<Map<String, String>> get contacts {
+    final raw = _box.read(_kContacts);
+    if (raw == null) return [];
+    return [for (final e in jsonDecode(raw as String) as List) Map<String, String>.from(e as Map)];
+  }
+
+  static set contacts(List<Map<String, String>> v) => v.isEmpty ? _box.remove(_kContacts) : _box.write(_kContacts, jsonEncode(v));
+
+  static List<String> _strings(String key) {
+    final raw = _box.read(key);
+    return raw == null ? [] : (jsonDecode(raw as String) as List).cast<String>();
+  }
+
+  static List<String> get recentRecipients => _strings(_kRecentRecipients);
+  static set recentRecipients(List<String> v) => v.isEmpty ? _box.remove(_kRecentRecipients) : _box.write(_kRecentRecipients, jsonEncode(v));
+  static List<String> get paidAddresses => _strings(_kPaidAddresses);
+  static set paidAddresses(List<String> v) => v.isEmpty ? _box.remove(_kPaidAddresses) : _box.write(_kPaidAddresses, jsonEncode(v));
 
   // Prefs
   static int get themePreset => _box.read(_kThemePreset) as int? ?? 0;
@@ -125,5 +148,8 @@ class SecureStore {
     _box.remove(_kCachedKeys);
     _box.remove(_kPin);
     _box.remove(_kLockMode);
+    _box.remove(_kContacts);
+    _box.remove(_kRecentRecipients);
+    _box.remove(_kPaidAddresses);
   }
 }
