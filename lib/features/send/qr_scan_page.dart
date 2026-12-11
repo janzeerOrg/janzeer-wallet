@@ -120,7 +120,8 @@ class _QrScanPageState extends State<QrScanPage> {
                 ),
               ),
             ),
-            const IgnorePointer(child: ScanFrame()),
+            const Positioned.fill(child: IgnorePointer(child: ScanScrim())),
+          const IgnorePointer(child: ScanFrame()),
           ],
         ),
       ),
@@ -128,11 +129,32 @@ class _QrScanPageState extends State<QrScanPage> {
   }
 }
 
-/// The 240 px aiming frame with a line that sweeps down and up inside it, so the screen reads as "scanning".
-/// The line stands still in the middle when the system asks for reduced motion.
+/// Darkens everything outside the aiming frame, so the eye goes to the square.
+class ScanScrim extends StatelessWidget {
+  const ScanScrim({super.key});
+  @override
+  Widget build(BuildContext context) => const CustomPaint(painter: _ScrimPainter());
+}
+
+class _ScrimPainter extends CustomPainter {
+  const _ScrimPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hole = RRect.fromRectAndRadius(Rect.fromCenter(center: size.center(Offset.zero), width: ScanFrame.size, height: ScanFrame.size), const Radius.circular(ScanFrame.radius));
+    final path = Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), Path()..addRRect(hole));
+    canvas.drawPath(path, Paint()..color = Colors.black.withValues(alpha: 0.5));
+  }
+
+  @override
+  bool shouldRepaint(_ScrimPainter old) => false;
+}
+
+/// The 240 px aiming frame: four corner brackets in the app's colour that breathe slowly, and a scan beam — a bright
+/// line with a fading trail behind it — sweeping down and up inside. Under reduced motion everything stands still.
 class ScanFrame extends StatefulWidget {
   const ScanFrame({super.key});
   static const double size = 240;
+  static const double radius = 18;
   @override
   State<ScanFrame> createState() => _ScanFrameState();
 }
@@ -160,37 +182,76 @@ class _ScanFrameState extends State<ScanFrame> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    const inset = 14.0;
-    return Container(
+    return SizedBox(
       width: ScanFrame.size,
       height: ScanFrame.size,
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 2),
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: AnimatedBuilder(
         animation: _sweep,
-        builder: (context, _) {
-          final y = inset + Curves.easeInOut.transform(_sweep.value) * (ScanFrame.size - 2 * inset - 4);
-          return Stack(
-            children: [
-              Positioned(
-                left: inset,
-                right: inset,
-                top: y,
-                child: Container(
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(1),
-                    boxShadow: [BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8, spreadRadius: 1)],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+        builder: (context, _) => CustomPaint(
+          painter: ScanFramePainter(t: _sweep.value, down: _sweep.status != AnimationStatus.reverse, color: color),
+        ),
       ),
     );
   }
+}
+
+/// [t] 0…1 is the beam's position from the top to the bottom of the frame; [down] its direction (the trail is behind it).
+class ScanFramePainter extends CustomPainter {
+  const ScanFramePainter({required this.t, required this.down, required this.color});
+  final double t;
+  final bool down;
+  final Color color;
+
+  static const inset = 12.0;
+  static const trail = 46.0;
+
+  /// The beam's y inside a frame of [height].
+  static double beamY(double t, double height) => inset + Curves.easeInOut.transform(t.clamp(0.0, 1.0)) * (height - 2 * inset);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(ScanFrame.radius));
+    // a faint full outline, so the square reads even where the camera picture is dark
+    canvas.drawRRect(rr.deflate(1), Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = Colors.white.withValues(alpha: 0.22));
+
+    // corner brackets: the outline clipped to four squares at the corners; they breathe with the sweep
+    final pulse = 0.75 + 0.25 * (1 - (2 * t - 1).abs());
+    final arm = 34.0 + 4 * pulse;
+    final corners = Path()
+      ..addRect(Rect.fromLTWH(0, 0, arm, arm))
+      ..addRect(Rect.fromLTWH(size.width - arm, 0, arm, arm))
+      ..addRect(Rect.fromLTWH(0, size.height - arm, arm, arm))
+      ..addRect(Rect.fromLTWH(size.width - arm, size.height - arm, arm, arm));
+    canvas.save();
+    canvas.clipPath(corners);
+    canvas.drawRRect(rr.deflate(2), Paint()..style = PaintingStyle.stroke..strokeWidth = 4..strokeCap = StrokeCap.round..color = color.withValues(alpha: pulse));
+    canvas.restore();
+
+    // the beam: a trail fading away behind the line, the line itself, and a soft glow on it
+    final y = beamY(t, size.height);
+    canvas.save();
+    canvas.clipRRect(rr.deflate(4));
+    final trailRect = down ? Rect.fromLTRB(inset, y - trail, size.width - inset, y) : Rect.fromLTRB(inset, y, size.width - inset, y + trail);
+    canvas.drawRect(
+      trailRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: down ? Alignment.bottomCenter : Alignment.topCenter,
+          end: down ? Alignment.topCenter : Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.34), color.withValues(alpha: 0)],
+        ).createShader(trailRect),
+    );
+    final line = Rect.fromLTRB(inset, y - 1.25, size.width - inset, y + 1.25);
+    canvas.drawRRect(RRect.fromRectAndRadius(line.inflate(3), const Radius.circular(4)), Paint()..color = color.withValues(alpha: 0.45)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(line, const Radius.circular(2)),
+      Paint()
+        ..shader = LinearGradient(colors: [color.withValues(alpha: 0), Color.lerp(color, Colors.white, 0.35)!, color.withValues(alpha: 0)], stops: const [0, 0.5, 1]).createShader(line),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(ScanFramePainter old) => old.t != t || old.down != down || old.color != color;
 }

@@ -28,17 +28,26 @@ void main() {
     });
   }
 
-  testWidgets('the scan line moves, and stands still with reduced motion', (t) async {
-    Finder line() => find.descendant(of: find.byType(ScanFrame), matching: find.byType(Positioned));
+  testWidgets('the scan beam moves, and stands still with reduced motion', (t) async {
+    ScanFramePainter painter() => t.widget<CustomPaint>(find.descendant(of: find.byType(ScanFrame), matching: find.byType(CustomPaint))).painter! as ScanFramePainter;
     await t.pumpWidget(_page(TextDirection.ltr));
-    final y0 = t.getTopLeft(line()).dy;
+    final t0 = painter().t;
     await t.pump(const Duration(milliseconds: 600));
-    expect(t.getTopLeft(line()).dy, greaterThan(y0));
+    expect(painter().t, greaterThan(t0));
+    expect(painter().down, isTrue);
+    await t.pump(const Duration(milliseconds: 1500));   // past the bottom: the beam comes back up, trail on the other side
+    expect(painter().down, isFalse);
 
     await t.pumpWidget(_page(TextDirection.ltr, reduceMotion: true));
     await t.pump();
-    final still = t.getTopLeft(line()).dy;
+    final still = painter().t;
     await t.pump(const Duration(milliseconds: 600));
-    expect(t.getTopLeft(line()).dy, still);
+    expect(painter().t, still);
+  });
+
+  test('the beam stays inside the frame', () {
+    expect(ScanFramePainter.beamY(0, ScanFrame.size), ScanFramePainter.inset);
+    expect(ScanFramePainter.beamY(1, ScanFrame.size), ScanFrame.size - ScanFramePainter.inset);
+    expect(ScanFramePainter.beamY(7, ScanFrame.size), ScanFrame.size - ScanFramePainter.inset);
   });
 }
