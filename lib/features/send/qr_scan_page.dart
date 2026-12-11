@@ -84,38 +84,112 @@ class _QrScanPageState extends State<QrScanPage> {
           IconButton(icon: const Icon(Icons.photo_library_outlined), tooltip: 'from_image'.tr, onPressed: _fromImage),
         ],
       ),
-      body: Stack(
-        alignment: Alignment.center,
-        children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _onDetect,
-            // The camera failing must never be a dead end: show the reason and keep "from image" reachable.
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.no_photography_outlined, size: 40, color: Colors.white70),
-                  const SizedBox(height: 12),
-                  Text('${error.errorCode.name}${error.errorDetails?.message != null ? '\n${error.errorDetails!.message}' : ''}',
-                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(onPressed: _fromImage, icon: const Icon(Icons.photo_library_outlined, size: 18), label: Text('from_image'.tr)),
-                ]),
+      // The body is sized by the screen, not by the camera view: before the camera permission is granted the scanner is
+      // an empty box, and a Stack that sizes itself to its children put the frame in the top corner (owner, 2026-12-11).
+      body: SizedBox.expand(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: MobileScanner(
+                controller: _controller,
+                onDetect: _onDetect,
+                // The camera failing must never be a dead end: show the reason and keep "from image" reachable.
+                errorBuilder: (context, error) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.no_photography_outlined, size: 40, color: Colors.white70),
+                        const SizedBox(height: 12),
+                        Text(
+                          '${error.errorCode.name}${error.errorDetails?.message != null ? '\n${error.errorDetails!.message}' : ''}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _fromImage,
+                          icon: const Icon(Icons.photo_library_outlined, size: 18),
+                          label: Text('from_image'.tr),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-          IgnorePointer(
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 2),
-                borderRadius: BorderRadius.circular(16),
+            const IgnorePointer(child: ScanFrame()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The 240 px aiming frame with a line that sweeps down and up inside it, so the screen reads as "scanning".
+/// The line stands still in the middle when the system asks for reduced motion.
+class ScanFrame extends StatefulWidget {
+  const ScanFrame({super.key});
+  static const double size = 240;
+  @override
+  State<ScanFrame> createState() => _ScanFrameState();
+}
+
+class _ScanFrameState extends State<ScanFrame> with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _sweep.stop();
+      _sweep.value = 0.5;
+    } else if (!_sweep.isAnimating) {
+      _sweep.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    const inset = 14.0;
+    return Container(
+      width: ScanFrame.size,
+      height: ScanFrame.size,
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 2),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: AnimatedBuilder(
+        animation: _sweep,
+        builder: (context, _) {
+          final y = inset + Curves.easeInOut.transform(_sweep.value) * (ScanFrame.size - 2 * inset - 4);
+          return Stack(
+            children: [
+              Positioned(
+                left: inset,
+                right: inset,
+                top: y,
+                child: Container(
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(1),
+                    boxShadow: [BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8, spreadRadius: 1)],
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
