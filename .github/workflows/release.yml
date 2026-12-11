@@ -47,6 +47,12 @@ jobs:
         with:
           repository: janzeerOrg/janzeer-sdk-dart
           path: sdk_dart
+      # the Flutter setup script calls unzip; the windows-2022 image stopped shipping it on the bash PATH (2026-12-11)
+      - name: unzip for the Flutter setup (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
