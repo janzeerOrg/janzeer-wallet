@@ -66,10 +66,13 @@ class _FakeWallet extends WalletController {
   /// Transfers that "arrive" during a test (the Receive page's wait for a payment).
   static final List<Map<String, dynamic>> arriving = [];
 
+  /// Whose wallet this is: the payer's side of the video shots is taken from another address.
+  static String self = _me;
+
   @override
   // ignore: must_call_super — the real onInit builds the API client and hits the network
   void onInit() {
-    address.value = _me;
+    address.value = self;
     balance.value = '9704.81';
     nonce.value = 42;
     hasVault.value = true;
@@ -173,12 +176,13 @@ void main() {
   });
 
   Future<void> shoot(WidgetTester tester, String name, Widget page,
-      {bool dark = true, String lang = 'en', Future<void> Function()? after, bool settle = true, List<Map<String, String>> contacts = const []}) async {
+      {bool dark = true, String lang = 'en', Future<void> Function()? after, bool settle = true, List<Map<String, String>> contacts = const [], String self = _me, List<String> paid = const []}) async {
     Get.reset();
     _FakeWallet.arriving.clear();
+    _FakeWallet.self = self;
     SecureStore.contacts = contacts;
     SecureStore.recentRecipients = contacts.isEmpty ? [] : [_stranger, contacts.first['address']!];
-    SecureStore.paidAddresses = [];
+    SecureStore.paidAddresses = [...paid];
     Get.put(AddressBook(), permanent: true);
     Get.put<WalletController>(_FakeWallet(), permanent: true);
     Get.put(LockController(), permanent: true);
@@ -274,6 +278,30 @@ void main() {
           await t.pump(const Duration(milliseconds: 250));
           await t.pump(const Duration(milliseconds: 250));
         }));
+    // ---- the "Paid in 15 seconds" Short (docs/brand/video/pay_short.py): one story, two phones. The shop (this wallet)
+    // requests 25 JNZ; the payer (another wallet, the shop saved as a contact) scans, reviews and sends; the shop sees Paid.
+    // Written to goldens/video_* (git-ignored): only the dark English and the Arabic set are used.
+    if (suffix != 'light') {
+      final shop = [{'address': _me, 'name': lang == 'ar' ? 'المقهى' : 'Coffee shop'}];
+      testWidgets('video: request $suffix', (t) => shoot(t, 'video_request_$suffix', const ReceivePage(), dark: dark, lang: lang, after: () async {
+            await t.ensureVisible(find.byType(Switch));
+            await t.tap(find.byType(Switch));
+            await t.pumpAndSettle();
+            await t.enterText(find.byType(TextField), '25');
+            await t.pumpAndSettle();
+            await t.drag(find.byType(Scrollable).first, const Offset(0, -600));
+          }));
+      testWidgets('video: paid $suffix', (t) => shoot(t, 'video_paid_$suffix', const ReceivePage(pollEvery: Duration(milliseconds: 100)), dark: dark, lang: lang, after: () async {
+            await request(t);
+            _FakeWallet.arriving.add({'senderAddress': _other, 'recipientAddress': _me, 'amount': '25', 'fee': '0.01', 'timestamp': DateTime.now().millisecondsSinceEpoch, 'blockHeight': 418400, 'hash': 'feedbeef00000000000000000000000000000000000000000000000000000002'});
+            await t.pump(const Duration(milliseconds: 250));
+            await t.pump(const Duration(milliseconds: 250));
+          }));
+      testWidgets('video: payer send $suffix', (t) => shoot(t, 'video_pay_send_$suffix', const SendPage(initialRecipient: _me, initialAmount: '25'), dark: dark, lang: lang, contacts: shop, self: _other, paid: const [_me]));
+      testWidgets('video: payer review $suffix', (t) => shoot(t, 'video_pay_review_$suffix', const SendPage(initialRecipient: _me, initialAmount: '25'), dark: dark, lang: lang, contacts: shop, self: _other, paid: const [_me], after: () async {
+            await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+          }));
+    }
     testWidgets('token send $suffix', (t) => shoot(t, 'token_send_$suffix', const TokenSendPage(), dark: dark, lang: lang));
   }
 }
