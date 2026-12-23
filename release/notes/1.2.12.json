@@ -1,0 +1,4 @@
+{
+  "en": "• Security maintenance: the library the wallet used for signing and encryption is no longer maintained, so it was replaced. Your address, keys and recovery phrase stay exactly the same, and your saved wallet opens as before.\n• Opening the wallet from a recovery phrase is faster.",
+  "ar": "• صيانة أمنية: المكتبة التي كانت المحفظة تستعملها للتوقيع والتشفير لم تعد تُصان، فاستُبدلت. يبقى عنوانك ومفاتيحك وعبارة الاسترداد كما هي تمامًا، وتُفتح محفظتك المحفوظة كما كانت.\n• فتح المحفظة من عبارة الاسترداد أصبح أسرع."
+}
